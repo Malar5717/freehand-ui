@@ -1,0 +1,744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Place — Multi-Element Layout Placer</title>
+  <!-- BUILD_STAMP -->
+  <style>
+    :root {
+      --background: #f4f4f5;
+      --foreground: #18181b;
+      --card: #ffffff;
+      --card-border: #e4e4e7;
+      --border: #d4d4d8;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --muted-foreground: #71717a;
+      --placeholder: #a1a1aa;
+      --error: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #18181b;
+        --foreground: #f4f4f5;
+        --card: #27272a;
+        --card-border: #3f3f46;
+        --border: #52525b;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --muted-foreground: #a1a1aa;
+        --placeholder: #71717a;
+        --error: #f87171;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--foreground);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12px;
+      -webkit-font-smoothing: antialiased;
+    }
+    html.standalone body {
+      background: var(--background);
+      padding: 16px;
+    }
+    html.standalone .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+    .wrap { padding: 6px 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .seg button {
+      border: 0;
+      border-right: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .btn:hover, .seg button:hover { opacity: 0.88; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-weight: 500;
+      padding: 6px 12px;
+      flex-shrink: 0;
+    }
+    .rot-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      color: var(--muted-foreground);
+    }
+    .rot-wrap input[type="range"] {
+      width: 72px;
+      accent-color: var(--primary);
+      margin: 0;
+    }
+    .rot-val {
+      font-family: monospace;
+      min-width: 34px;
+      text-align: right;
+      color: var(--foreground);
+      cursor: pointer;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: __W__ / __H__;
+      __PORTRAIT_STYLE__
+      overflow: hidden;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: #ffffff;
+      user-select: none;
+      touch-action: none;
+    }
+    .stage.blank {
+      background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .stage.pin-mode { cursor: copy; }
+    .bg-ref {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      opacity: 0.28;
+      pointer-events: none;
+      user-select: none;
+    }
+    .el-box {
+      position: absolute;
+      border: 1.5px solid var(--border);
+      background: rgba(59, 130, 246, 0.14);
+      border-radius: 4px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 2px 4px;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      color: #111111;
+      font-size: 11px;
+      font-weight: 600;
+      text-align: center;
+      overflow: visible;
+    }
+    .el-box:active { cursor: grabbing; }
+    .el-box.selected {
+      border: 2px solid var(--primary);
+      background: rgba(59, 130, 246, 0.22);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+    }
+    .el-label {
+      pointer-events: none;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      background: rgba(255, 255, 255, 0.85);
+      padding: 1px 4px;
+      border-radius: 3px;
+    }
+    .el-resize {
+      position: absolute;
+      right: -5px;
+      bottom: -5px;
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: var(--primary);
+      border: 2px solid #ffffff;
+      cursor: nwse-resize;
+      display: none;
+      touch-action: none;
+    }
+    .el-box.selected .el-resize { display: block; }
+    .pin-layer { position: absolute; inset: 0; pointer-events: none; z-index: 999; }
+    .pin-dot {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      border: 2px solid #ffffff;
+      pointer-events: auto;
+      cursor: pointer;
+      padding: 0;
+    }
+    .pin-pop {
+      position: absolute;
+      z-index: 1000;
+      pointer-events: auto;
+      min-width: 180px;
+      max-width: 240px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+    .pin-pop input, .note-input, .fb-ta {
+      width: 100%;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      font-size: 12px;
+      outline: none;
+    }
+    .pin-pop input { background: var(--background); }
+    .note-input::placeholder, .pin-pop input::placeholder { color: var(--placeholder); }
+    .pin-pop input:focus, .note-input:focus { border-color: var(--primary); }
+    .pin-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .link-danger { background: none; border: 0; color: var(--error); font-size: 12px; cursor: pointer; padding: 0; }
+    .link-muted { background: none; border: 0; color: var(--muted-foreground); text-decoration: underline; font-size: 12px; cursor: pointer; padding: 0; }
+    .footer-row { display: flex; align-items: center; gap: 6px; }
+    .fb-box { display: flex; flex-direction: column; gap: 4px; }
+    .fb-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted-foreground); }
+    .fb-ta { font-family: monospace; resize: vertical; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar">
+      <div class="grp">
+        <div class="seg" role="group" aria-label="Mode">
+          <button id="modeMove" type="button" class="active">Move</button>
+          <button id="modePin" type="button">Pin</button>
+        </div>
+        <button id="btnAdd" type="button" class="btn">+ Add</button>
+        <button id="btnDel" type="button" class="btn" disabled>Delete</button>
+        <button id="btnFront" type="button" class="btn" disabled title="Bring forward">Front ↑</button>
+        <button id="btnBack" type="button" class="btn" disabled title="Send backward">Back ↓</button>
+        <label class="rot-wrap" title="Rotate selected (click angle to reset to 0°)">
+          <input id="rotRange" type="range" min="-180" max="180" value="0" disabled />
+          <span id="rotVal" class="rot-val">0°</span>
+        </label>
+      </div>
+      <div class="grp">
+        <button id="btnUndo" type="button" class="btn">Undo</button>
+        <button id="btnReset" type="button" class="btn">Reset</button>
+      </div>
+    </div>
+
+    <div id="stage" class="stage">
+      <img id="bgRef" class="bg-ref" alt="" />
+      <div id="elLayer"></div>
+      <div id="pinLayer" class="pin-layer"></div>
+    </div>
+
+    <div class="footer-row">
+      <input id="overallNote" type="text" class="note-input" placeholder="Overall note (optional)…" />
+      <button id="btnCopyAi" type="button" class="btn btn-primary">Copy for AI</button>
+    </div>
+
+    <div id="copyFallback" class="fb-box hidden">
+      <div class="fb-head">
+        <span>Clipboard blocked — press Ctrl+C / Cmd+C to copy:</span>
+        <button id="closeCopyFallback" type="button" class="link-muted">Hide</button>
+      </div>
+      <textarea id="copyFallbackText" readonly rows="3" class="fb-ta"></textarea>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      if (window.self === window.top) document.documentElement.classList.add('standalone');
+      const BG_URI = "__BG_DATA_URI__";
+      const STAGE_W = __W__;
+      const STAGE_H = __H__;
+      const INITIAL_ELEMENTS = __INITIAL_ELEMENTS__;
+
+      const stage = document.getElementById('stage');
+      const bgRef = document.getElementById('bgRef');
+      const elLayer = document.getElementById('elLayer');
+      const pinLayer = document.getElementById('pinLayer');
+      const modeMoveBtn = document.getElementById('modeMove');
+      const modePinBtn = document.getElementById('modePin');
+      const btnAdd = document.getElementById('btnAdd');
+      const btnDel = document.getElementById('btnDel');
+      const btnFront = document.getElementById('btnFront');
+      const btnBack = document.getElementById('btnBack');
+      const rotRange = document.getElementById('rotRange');
+      const rotVal = document.getElementById('rotVal');
+      const btnUndo = document.getElementById('btnUndo');
+      const btnReset = document.getElementById('btnReset');
+      const overallNote = document.getElementById('overallNote');
+      const btnCopyAi = document.getElementById('btnCopyAi');
+      const copyFallback = document.getElementById('copyFallback');
+      const copyFallbackText = document.getElementById('copyFallbackText');
+      const closeCopyFallback = document.getElementById('closeCopyFallback');
+
+      if (BG_URI) {
+        bgRef.src = BG_URI;
+      } else {
+        bgRef.style.display = 'none';
+        stage.classList.add('blank');
+      }
+
+      const r1 = (n) => Math.round(n * 10) / 10;
+      const cloneEls = (arr) => arr.map(e => ({ ...e }));
+
+      let mode = 'move';
+      let elements = cloneEls(INITIAL_ELEMENTS);
+      let pins = [];
+      let selectedId = elements.length ? elements[0].id : null;
+      let undoStack = [];
+      let activePop = null;
+      let nextBoxNum = elements.length + 1;
+
+      function pushUndo() {
+        undoStack.push({ elements: cloneEls(elements), pins: pins.map(p => ({ ...p })), selectedId });
+        if (undoStack.length > 50) undoStack.shift();
+      }
+
+      function getSelected() { return elements.find(e => e.id === selectedId) || null; }
+
+      function updateBar() {
+        const sel = getSelected();
+        btnDel.disabled = !sel;
+        btnFront.disabled = !sel;
+        btnBack.disabled = !sel;
+        rotRange.disabled = !sel;
+        const rot = sel ? Math.round(sel.rotate || 0) : 0;
+        rotRange.value = String(rot);
+        rotVal.textContent = `${rot}°`;
+      }
+
+      function renderElements() {
+        elLayer.innerHTML = '';
+        for (const item of elements) {
+          const box = document.createElement('div');
+          box.className = 'el-box' + (item.id === selectedId ? ' selected' : '');
+          box.style.left = `${item.left}%`;
+          box.style.top = `${item.top}%`;
+          box.style.width = `${item.width}%`;
+          box.style.height = `${item.height}%`;
+          box.style.zIndex = String(item.zIndex || 1);
+          box.style.transform = `rotate(${item.rotate || 0}deg)`;
+
+          const lbl = document.createElement('span');
+          lbl.className = 'el-label';
+          lbl.textContent = item.label || item.id;
+          box.appendChild(lbl);
+
+          const handle = document.createElement('div');
+          handle.className = 'el-resize';
+          handle.title = 'Drag to resize (hold Shift to lock aspect ratio)';
+          box.appendChild(handle);
+
+          // Double-click to rename
+          box.addEventListener('dblclick', (ev) => {
+            if (mode !== 'move') return;
+            ev.stopPropagation();
+            const next = prompt('Element label:', item.label || '');
+            if (next !== null) {
+              pushUndo();
+              item.label = next.trim() || item.id;
+              renderElements();
+            }
+          });
+
+          // Drag move
+          box.addEventListener('pointerdown', (ev) => {
+            if (mode !== 'move' || ev.target === handle) return;
+            ev.stopPropagation();
+            ev.preventDefault();
+            selectedId = item.id;
+            updateBar();
+            renderElements();
+
+            const rect = stage.getBoundingClientRect();
+            const startX = ev.clientX, startY = ev.clientY;
+            const origL = item.left, origT = item.top;
+            let moved = false;
+
+            const onMove = (m) => {
+              const dx = ((m.clientX - startX) / rect.width) * 100;
+              const dy = ((m.clientY - startY) / rect.height) * 100;
+              if (!moved && (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2)) {
+                pushUndo();
+                moved = true;
+              }
+              item.left = r1(origL + dx);
+              item.top = r1(origT + dy);
+              const dom = elLayer.querySelector(`[data-id="${item.id}"]`);
+              if (dom) {
+                dom.style.left = `${item.left}%`;
+                dom.style.top = `${item.top}%`;
+              }
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', onUp);
+          });
+
+          // Corner resize (projects drag onto the box's rotated axes and pins the opposite corner; Shift locks aspect ratio)
+          handle.addEventListener('pointerdown', (ev) => {
+            if (mode !== 'move') return;
+            ev.stopPropagation();
+            ev.preventDefault();
+            const rect = stage.getBoundingClientRect();
+            const startX = ev.clientX, startY = ev.clientY;
+            const origL = item.left, origT = item.top;
+            const origW = item.width, origH = item.height;
+            const origWPx = (origW / 100) * rect.width;
+            const origHPx = (origH / 100) * rect.height;
+            const pxRatio = origWPx / Math.max(1, origHPx);
+            const rad = ((item.rotate || 0) * Math.PI) / 180;
+            const cos = Math.cos(rad);
+            const sin = Math.sin(rad);
+            let resized = false;
+
+            const onMove = (m) => {
+              const dpx = m.clientX - startX;
+              const dpy = m.clientY - startY;
+              const localDxPx = dpx * cos + dpy * sin;
+              const localDyPx = -dpx * sin + dpy * cos;
+              const dx = (localDxPx / rect.width) * 100;
+              const dy = (localDyPx / rect.height) * 100;
+              if (!resized && (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2)) {
+                pushUndo();
+                resized = true;
+              }
+              let nw = Math.max(3, origW + dx);
+              let nh = Math.max(3, origH + dy);
+              if (m.shiftKey) {
+                const nwPx = (nw / 100) * rect.width;
+                const nhPx = nwPx / pxRatio;
+                nh = Math.max(3, (nhPx / rect.height) * 100);
+              }
+              const dWPx = ((nw - origW) / 100) * rect.width;
+              const dHPx = ((nh - origH) / 100) * rect.height;
+              const dLPx = (dWPx / 2) * (cos - 1) - (dHPx / 2) * sin;
+              const dTPx = (dWPx / 2) * sin + (dHPx / 2) * (cos - 1);
+
+              item.left = r1(origL + (dLPx / rect.width) * 100);
+              item.top = r1(origT + (dTPx / rect.height) * 100);
+              item.width = r1(nw);
+              item.height = r1(nh);
+              const dom = elLayer.querySelector(`[data-id="${item.id}"]`);
+              if (dom) {
+                dom.style.left = `${item.left}%`;
+                dom.style.top = `${item.top}%`;
+                dom.style.width = `${item.width}%`;
+                dom.style.height = `${item.height}%`;
+              }
+            };
+            const onUp = () => {
+              window.removeEventListener('pointermove', onMove);
+              window.removeEventListener('pointerup', onUp);
+              window.removeEventListener('pointercancel', onUp);
+            };
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', onUp);
+          });
+
+          box.dataset.id = item.id;
+          elLayer.appendChild(box);
+        }
+        updateBar();
+      }
+
+      // Pins
+      function renumberPins() { pins.forEach((p, i) => { p.id = i + 1; }); }
+      function closePop() { if (activePop) { activePop.remove(); activePop = null; } }
+
+      function renderPins() {
+        pinLayer.innerHTML = '';
+        for (const pin of pins) {
+          const dot = document.createElement('button');
+          dot.type = 'button';
+          dot.className = 'pin-dot';
+          dot.style.left = `${pin.x}%`;
+          dot.style.top = `${pin.y}%`;
+          dot.textContent = String(pin.id);
+          dot.title = pin.instruction || `Pin ${pin.id}`;
+          dot.addEventListener('pointerdown', (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+            openPop(pin, false);
+          });
+          pinLayer.appendChild(dot);
+        }
+      }
+
+      function openPop(pin, isNew) {
+        closePop();
+        const pop = document.createElement('div');
+        pop.className = 'pin-pop';
+        if (pin.x > 65) pop.style.right = `${100 - pin.x}%`; else pop.style.left = `${pin.x}%`;
+        if (pin.y > 68) pop.style.bottom = `${100 - pin.y + 4}%`; else pop.style.top = `${pin.y + 4}%`;
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = pin.instruction || '';
+        input.placeholder = `Pin #${pin.id} AI instruction…`;
+
+        const row = document.createElement('div');
+        row.className = 'pin-actions';
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = 'Remove';
+        del.className = 'link-danger';
+        const ok = document.createElement('button');
+        ok.type = 'button';
+        ok.textContent = 'Done';
+        ok.className = 'btn btn-primary';
+        ok.style.padding = '3px 8px';
+
+        let done = false;
+        function commit() {
+          if (done) return;
+          done = true;
+          const v = input.value.trim();
+          if (!v && isNew) { pins = pins.filter(p => p.id !== pin.id); renumberPins(); }
+          else pin.instruction = v;
+          closePop();
+          renderPins();
+        }
+        del.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          done = true; pushUndo();
+          pins = pins.filter(p => p.id !== pin.id); renumberPins();
+          closePop(); renderPins();
+        });
+        ok.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); commit(); });
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+          else if (ev.key === 'Escape') {
+            ev.preventDefault(); done = true;
+            if (isNew && !pin.instruction) { pins = pins.filter(p => p.id !== pin.id); renumberPins(); }
+            closePop(); renderPins();
+          }
+        });
+        row.append(del, ok);
+        pop.append(input, row);
+        pop.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); });
+        pinLayer.appendChild(pop);
+        activePop = pop;
+        requestAnimationFrame(() => {
+          input.focus();
+          input.select();
+          input.addEventListener('blur', commit);
+        });
+      }
+
+      stage.addEventListener('pointerdown', (ev) => {
+        if (ev.target.closest('.pin-pop, .pin-dot')) return;
+        if (mode === 'pin') {
+          ev.preventDefault();
+          const rect = stage.getBoundingClientRect();
+          const x = r1(Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100)));
+          const y = r1(Math.max(0, Math.min(100, ((ev.clientY - rect.top) / rect.height) * 100)));
+          pushUndo();
+          const np = { id: pins.length + 1, x, y, instruction: '' };
+          pins.push(np);
+          renderPins();
+          openPop(np, true);
+          return;
+        }
+        if (ev.target === stage || ev.target === elLayer || ev.target === bgRef) {
+          selectedId = null;
+          renderElements();
+        }
+      });
+
+      function setMode(m) {
+        mode = m;
+        stage.classList.toggle('pin-mode', m === 'pin');
+        modeMoveBtn.classList.toggle('active', m === 'move');
+        modePinBtn.classList.toggle('active', m === 'pin');
+      }
+      modeMoveBtn.addEventListener('click', () => setMode('move'));
+      modePinBtn.addEventListener('click', () => setMode('pin'));
+
+      btnAdd.addEventListener('click', () => {
+        pushUndo();
+        const maxZ = elements.reduce((m, e) => Math.max(m, e.zIndex || 1), 0);
+        const item = {
+          id: `box-${nextBoxNum}`,
+          label: `Box ${nextBoxNum}`,
+          left: 38, top: 38, width: 22, height: 20, rotate: 0, zIndex: maxZ + 1
+        };
+        nextBoxNum++;
+        elements.push(item);
+        selectedId = item.id;
+        setMode('move');
+        renderElements();
+      });
+
+      btnDel.addEventListener('click', () => {
+        if (!selectedId) return;
+        pushUndo();
+        elements = elements.filter(e => e.id !== selectedId);
+        selectedId = elements.length ? elements[elements.length - 1].id : null;
+        renderElements();
+      });
+
+      btnFront.addEventListener('click', () => {
+        const sel = getSelected();
+        if (!sel) return;
+        pushUndo();
+        const maxZ = elements.reduce((m, e) => Math.max(m, e.zIndex || 1), 1);
+        sel.zIndex = maxZ + 1;
+        renderElements();
+      });
+
+      btnBack.addEventListener('click', () => {
+        const sel = getSelected();
+        if (!sel) return;
+        pushUndo();
+        const minZ = elements.reduce((m, e) => Math.min(m, e.zIndex || 1), 1);
+        sel.zIndex = Math.max(0, minZ - 1);
+        if (minZ <= 1) elements.forEach(e => { if (e !== sel) e.zIndex = (e.zIndex || 1) + 1; });
+        renderElements();
+      });
+
+      let rotSnapshot = false;
+      rotRange.addEventListener('pointerdown', () => { rotSnapshot = false; });
+      rotRange.addEventListener('input', () => {
+        const sel = getSelected();
+        if (!sel) return;
+        if (!rotSnapshot) { pushUndo(); rotSnapshot = true; }
+        sel.rotate = Number(rotRange.value);
+        rotVal.textContent = `${sel.rotate}°`;
+        const dom = elLayer.querySelector(`[data-id="${sel.id}"]`);
+        if (dom) dom.style.transform = `rotate(${sel.rotate}deg)`;
+      });
+      rotVal.addEventListener('click', () => {
+        const sel = getSelected();
+        if (!sel || !sel.rotate) return;
+        pushUndo();
+        sel.rotate = 0;
+        renderElements();
+      });
+
+      btnUndo.addEventListener('click', () => {
+        if (!undoStack.length) return;
+        closePop();
+        const prev = undoStack.pop();
+        elements = prev.elements;
+        pins = prev.pins;
+        selectedId = prev.selectedId;
+        renderElements();
+        renderPins();
+      });
+
+      btnReset.addEventListener('click', () => {
+        closePop();
+        pushUndo();
+        elements = cloneEls(INITIAL_ELEMENTS);
+        pins = [];
+        selectedId = elements.length ? elements[0].id : null;
+        renderElements();
+        renderPins();
+      });
+
+      btnCopyAi.addEventListener('click', async () => {
+        const payload = {
+          stage: { w: STAGE_W, h: STAGE_H },
+          elements: elements.map(e => ({
+            id: e.id,
+            label: e.label,
+            left: r1(e.left),
+            top: r1(e.top),
+            width: r1(e.width),
+            height: r1(e.height),
+            rotate: r1(e.rotate || 0),
+            zIndex: e.zIndex || 1
+          })),
+          pins: pins.map(p => ({ id: p.id, x: r1(p.x), y: r1(p.y), instruction: p.instruction || '' }))
+        };
+        const note = overallNote.value.trim();
+        const text = note ? `${note}\n\n${JSON.stringify(payload)}` : JSON.stringify(payload);
+        let ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          }
+        } catch (_) {}
+        if (ok) {
+          copyFallback.classList.add('hidden');
+          btnCopyAi.textContent = 'Copied!';
+          setTimeout(() => { btnCopyAi.textContent = 'Copy for AI'; }, 1400);
+        } else {
+          copyFallbackText.value = text;
+          copyFallback.classList.remove('hidden');
+          copyFallbackText.focus();
+          copyFallbackText.select();
+        }
+      });
+      closeCopyFallback.addEventListener('click', () => copyFallback.classList.add('hidden'));
+
+      renderElements();
+      renderPins();
+    })();
+  </script>
+</body>
+</html>

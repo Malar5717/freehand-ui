@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Canvas — Sketch &amp; Pin</title>
+  <!-- BUILD_STAMP -->
+  <style>
+    :root {
+      --background: #f4f4f5;
+      --foreground: #18181b;
+      --card: #ffffff;
+      --card-border: #e4e4e7;
+      --border: #d4d4d8;
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+      --muted-foreground: #71717a;
+      --placeholder: #a1a1aa;
+      --error: #dc2626;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --background: #18181b;
+        --foreground: #f4f4f5;
+        --card: #27272a;
+        --card-border: #3f3f46;
+        --border: #52525b;
+        --primary: #3b82f6;
+        --primary-foreground: #ffffff;
+        --muted-foreground: #a1a1aa;
+        --placeholder: #71717a;
+        --error: #f87171;
+      }
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      color: var(--foreground);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12px;
+      -webkit-font-smoothing: antialiased;
+    }
+    html.standalone body {
+      background: var(--background);
+      padding: 16px;
+    }
+    html.standalone .wrap {
+      max-width: 920px;
+      margin: 0 auto;
+    }
+    .wrap { padding: 6px 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--card-border);
+    }
+    .grp { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .seg {
+      display: inline-flex;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      overflow: hidden;
+    }
+    .seg button {
+      border: 0;
+      border-right: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .seg button:last-child { border-right: 0; }
+    .seg button.active {
+      background: var(--primary);
+      color: var(--primary-foreground);
+    }
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+      line-height: 1.2;
+      cursor: pointer;
+    }
+    .btn:hover, .seg button:hover { opacity: 0.88; }
+    .btn-primary {
+      border-color: var(--primary);
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-weight: 500;
+      padding: 6px 12px;
+      flex-shrink: 0;
+    }
+    .color-pick {
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      background: transparent;
+      cursor: pointer;
+    }
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: __W__ / __H__;
+      __PORTRAIT_STYLE__
+      overflow: hidden;
+      border-radius: 8px;
+      border: 1px solid var(--card-border);
+      background: #ffffff;
+      user-select: none;
+    }
+    .stage.blank {
+      background-image: radial-gradient(#d4d4d8 1px, transparent 1px);
+      background-size: 16px 16px;
+    }
+    .stage img {
+      width: 100%;
+      height: auto;
+      display: block;
+      pointer-events: none;
+      user-select: none;
+    }
+    #drawCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #drawCanvas.pin-mode { cursor: copy; }
+    .pin-layer { position: absolute; inset: 0; pointer-events: none; }
+    .pin-dot {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: var(--primary);
+      color: var(--primary-foreground);
+      font-size: 11px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+      border: 2px solid #ffffff;
+      pointer-events: auto;
+      cursor: pointer;
+      padding: 0;
+    }
+    .pin-pop {
+      position: absolute;
+      z-index: 20;
+      pointer-events: auto;
+      min-width: 180px;
+      max-width: 240px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+    .pin-pop input, .note-input, .fb-ta {
+      width: 100%;
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--foreground);
+      font-size: 12px;
+      outline: none;
+    }
+    .pin-pop input { background: var(--background); }
+    .note-input::placeholder, .pin-pop input::placeholder { color: var(--placeholder); }
+    .pin-pop input:focus, .note-input:focus { border-color: var(--primary); }
+    .pin-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .link-danger {
+      background: none;
+      border: 0;
+      color: var(--error);
+      font-size: 12px;
+      cursor: pointer;
+      padding: 0;
+    }
+    .link-muted {
+      background: none;
+      border: 0;
+      color: var(--muted-foreground);
+      text-decoration: underline;
+      font-size: 12px;
+      cursor: pointer;
+      padding: 0;
+    }
+    .footer-row { display: flex; align-items: center; gap: 6px; }
+    .fb-box { display: flex; flex-direction: column; gap: 4px; }
+    .fb-head { display: flex; justify-content: space-between; align-items: center; color: var(--muted-foreground); }
+    .fb-ta { font-family: monospace; resize: vertical; }
+    .fb-img { width: 100%; border-radius: 6px; border: 1px solid var(--card-border); display: block; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="bar">
+      <div class="grp">
+        <input id="colorPicker" type="color" value="#111111" class="color-pick" title="Ink color" />
+        <div class="seg" role="group" aria-label="Stroke thickness">
+          <button type="button" data-width="2" class="w-btn">Thin</button>
+          <button type="button" data-width="4" class="w-btn active">Normal</button>
+          <button type="button" data-width="8" class="w-btn">Bold</button>
+        </div>
+        <div class="seg" role="group" aria-label="Mode">
+          <button id="modeDraw" type="button" class="active">Draw</button>
+          <button id="modePin" type="button">Pin</button>
+        </div>
+      </div>
+      <div class="grp">
+        <button id="btnSmooth" type="button" class="btn">Smooth</button>
+        <button id="btnUndo" type="button" class="btn">Undo</button>
+        <button id="btnClear" type="button" class="btn">Clear</button>
+        <button id="btnSavePng" type="button" class="btn">Save PNG</button>
+      </div>
+    </div>
+
+    <div id="stage" class="stage">
+      <img id="bgImg" alt="" />
+      <canvas id="drawCanvas" width="__W__" height="__H__"></canvas>
+      <div id="pinLayer" class="pin-layer"></div>
+    </div>
+
+    <div class="footer-row">
+      <input id="overallNote" type="text" class="note-input" placeholder="Overall note (optional)…" />
+      <button id="btnCopyAi" type="button" class="btn btn-primary">Copy for AI</button>
+    </div>
+
+    <div id="copyFallback" class="fb-box hidden">
+      <div class="fb-head">
+        <span>Clipboard blocked — press Ctrl+C / Cmd+C to copy:</span>
+        <button id="closeCopyFallback" type="button" class="link-muted">Hide</button>
+      </div>
+      <textarea id="copyFallbackText" readonly rows="3" class="fb-ta"></textarea>
+    </div>
+
+    <div id="pngFallback" class="fb-box hidden">
+      <div class="fb-head">
+        <span>Right-click image → <strong>Save image as…</strong></span>
+        <button id="closePngFallback" type="button" class="link-muted">Hide</button>
+      </div>
+      <img id="pngFallbackImg" alt="Rendered sketch" class="fb-img" />
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      if (window.self === window.top) document.documentElement.classList.add('standalone');
+      const BG_URI = "__BG_DATA_URI__";
+      const STAGE_W = __W__;
+      const STAGE_H = __H__;
+
+      const stage = document.getElementById('stage');
+      const bgImg = document.getElementById('bgImg');
+      const canvas = document.getElementById('drawCanvas');
+      const ctx = canvas.getContext('2d');
+      const pinLayer = document.getElementById('pinLayer');
+      const colorPicker = document.getElementById('colorPicker');
+      const widthBtns = Array.from(document.querySelectorAll('.w-btn'));
+      const modeDrawBtn = document.getElementById('modeDraw');
+      const modePinBtn = document.getElementById('modePin');
+      const btnSmooth = document.getElementById('btnSmooth');
+      const btnUndo = document.getElementById('btnUndo');
+      const btnClear = document.getElementById('btnClear');
+      const btnSavePng = document.getElementById('btnSavePng');
+      const overallNote = document.getElementById('overallNote');
+      const btnCopyAi = document.getElementById('btnCopyAi');
+      const copyFallback = document.getElementById('copyFallback');
+      const copyFallbackText = document.getElementById('copyFallbackText');
+      const closeCopyFallback = document.getElementById('closeCopyFallback');
+      const pngFallback = document.getElementById('pngFallback');
+      const pngFallbackImg = document.getElementById('pngFallbackImg');
+      const closePngFallback = document.getElementById('closePngFallback');
+
+      if (BG_URI) {
+        bgImg.src = BG_URI;
+        bgImg.addEventListener('load', () => {
+          canvas.width = bgImg.naturalWidth || STAGE_W;
+          canvas.height = bgImg.naturalHeight || STAGE_H;
+          render();
+        });
+      } else {
+        bgImg.style.display = 'none';
+        stage.classList.add('blank');
+      }
+
+      let mode = 'draw';
+      let inkColor = '#111111';
+      let strokeWidth = 4;
+      let strokes = [];
+      let pins = [];
+      let undoStack = [];
+      let activeStroke = null;
+      let activePinPopover = null;
+
+      function cloneState() {
+        return {
+          strokes: strokes.map(s => ({
+            color: s.color, width: s.width, smoothed: !!s.smoothed, isLine: !!s.isLine,
+            points: s.points.map(p => ({ x: p.x, y: p.y }))
+          })),
+          pins: pins.map(p => ({ ...p }))
+        };
+      }
+      function pushUndo() {
+        undoStack.push(cloneState());
+        if (undoStack.length > 50) undoStack.shift();
+      }
+
+      function getPt(e) {
+        const r = canvas.getBoundingClientRect();
+        return {
+          x: Math.max(0, Math.min(canvas.width, ((e.clientX - r.left) / r.width) * canvas.width)),
+          y: Math.max(0, Math.min(canvas.height, ((e.clientY - r.top) / r.height) * canvas.height))
+        };
+      }
+
+      function drawStroke(c, s) {
+        const pts = s.points;
+        if (!pts || !pts.length) return;
+        c.save();
+        c.strokeStyle = s.color;
+        c.fillStyle = s.color;
+        c.lineWidth = s.width * Math.max(1, canvas.width / 720);
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        if (pts.length === 1) {
+          c.beginPath();
+          c.arc(pts[0].x, pts[0].y, s.width / 2, 0, Math.PI * 2);
+          c.fill();
+          c.restore();
+          return;
+        }
+        c.beginPath();
+        c.moveTo(pts[0].x, pts[0].y);
+        if (s.smoothed && !s.isLine && pts.length > 2) {
+          for (let i = 1; i < pts.length - 1; i++) {
+            c.quadraticCurveTo(pts[i].x, pts[i].y, (pts[i].x + pts[i + 1].x) / 2, (pts[i].y + pts[i + 1].y) / 2);
+          }
+          c.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+        } else {
+          for (let i = 1; i < pts.length; i++) c.lineTo(pts[i].x, pts[i].y);
+        }
+        c.stroke();
+        c.restore();
+      }
+
+      function render() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        for (const s of strokes) drawStroke(ctx, s);
+        if (activeStroke) drawStroke(ctx, activeStroke);
+        renderPins();
+      }
+
+      function renumberPins() { pins.forEach((p, i) => { p.id = i + 1; }); }
+
+      function closePop() {
+        if (activePinPopover) { activePinPopover.remove(); activePinPopover = null; }
+      }
+
+      function renderPins() {
+        pinLayer.innerHTML = '';
+        for (const pin of pins) {
+          const el = document.createElement('button');
+          el.type = 'button';
+          el.className = 'pin-dot';
+          el.style.left = `${(pin.x / canvas.width) * 100}%`;
+          el.style.top = `${(pin.y / canvas.height) * 100}%`;
+          el.textContent = String(pin.id);
+          el.title = pin.instruction || `Pin ${pin.id}`;
+          el.addEventListener('pointerdown', (ev) => {
+            ev.stopPropagation();
+            ev.preventDefault();
+            openPop(pin, false);
+          });
+          pinLayer.appendChild(el);
+        }
+      }
+
+      function openPop(pin, isNew) {
+        closePop();
+        const pop = document.createElement('div');
+        pop.className = 'pin-pop';
+        const lx = (pin.x / canvas.width) * 100;
+        const ty = (pin.y / canvas.height) * 100;
+        if (lx > 65) pop.style.right = `${100 - lx}%`; else pop.style.left = `${lx}%`;
+        if (ty > 68) pop.style.bottom = `${100 - ty + 4}%`; else pop.style.top = `${ty + 4}%`;
+
+        const input = document.createElement('input');
+        input.type = 'text';
+        input.value = pin.instruction || '';
+        input.placeholder = `Pin #${pin.id} AI instruction…`;
+
+        const row = document.createElement('div');
+        row.className = 'pin-actions';
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.textContent = 'Remove';
+        del.className = 'link-danger';
+        const ok = document.createElement('button');
+        ok.type = 'button';
+        ok.textContent = 'Done';
+        ok.className = 'btn btn-primary';
+        ok.style.padding = '3px 8px';
+
+        let done = false;
+        function commit() {
+          if (done) return;
+          done = true;
+          const v = input.value.trim();
+          if (!v && isNew) { pins = pins.filter(p => p.id !== pin.id); renumberPins(); }
+          else pin.instruction = v;
+          closePop();
+          renderPins();
+        }
+        del.addEventListener('pointerdown', (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          done = true; pushUndo();
+          pins = pins.filter(p => p.id !== pin.id); renumberPins();
+          closePop(); renderPins();
+        });
+        ok.addEventListener('pointerdown', (ev) => { ev.preventDefault(); ev.stopPropagation(); commit(); });
+        input.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') { ev.preventDefault(); commit(); }
+          else if (ev.key === 'Escape') {
+            ev.preventDefault(); done = true;
+            if (isNew && !pin.instruction) { pins = pins.filter(p => p.id !== pin.id); renumberPins(); }
+            closePop(); renderPins();
+          }
+        });
+        row.append(del, ok);
+        pop.append(input, row);
+        pinLayer.appendChild(pop);
+        activePinPopover = pop;
+        requestAnimationFrame(() => {
+          input.focus();
+          input.select();
+          input.addEventListener('blur', commit);
+        });
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        e.preventDefault();
+        const pt = getPt(e);
+        if (mode === 'pin') {
+          pushUndo();
+          const np = { id: pins.length + 1, x: Math.round(pt.x), y: Math.round(pt.y), instruction: '' };
+          pins.push(np);
+          renderPins();
+          openPop(np, true);
+          return;
+        }
+        closePop();
+        canvas.setPointerCapture(e.pointerId);
+        activeStroke = { color: inkColor, width: strokeWidth, smoothed: false, isLine: false, points: [pt] };
+        render();
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!activeStroke) return;
+        const pt = getPt(e);
+        const last = activeStroke.points[activeStroke.points.length - 1];
+        if ((pt.x - last.x) ** 2 + (pt.y - last.y) ** 2 >= 2.25) {
+          activeStroke.points.push(pt);
+          render();
+        }
+      });
+
+      function endStroke(e) {
+        if (!activeStroke) return;
+        if (e && canvas.hasPointerCapture && canvas.hasPointerCapture(e.pointerId)) {
+          canvas.releasePointerCapture(e.pointerId);
+        }
+        pushUndo();
+        strokes.push(activeStroke);
+        activeStroke = null;
+        render();
+      }
+      canvas.addEventListener('pointerup', endStroke);
+      canvas.addEventListener('pointercancel', endStroke);
+
+      function perpDist(p, a, b) {
+        const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+        if (!l2) return Math.hypot(p.x - a.x, p.y - a.y);
+        const t = ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2;
+        return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+      }
+      function rdp(pts, eps) {
+        if (pts.length <= 2) return pts.slice();
+        let maxD = 0, idx = 0;
+        const a = pts[0], b = pts[pts.length - 1];
+        for (let i = 1; i < pts.length - 1; i++) {
+          const d = perpDist(pts[i], a, b);
+          if (d > maxD) { maxD = d; idx = i; }
+        }
+        if (maxD > eps) {
+          return rdp(pts.slice(0, idx + 1), eps).slice(0, -1).concat(rdp(pts.slice(idx), eps));
+        }
+        return [a, b];
+      }
+      function smoothStroke(s) {
+        const pts = s.points;
+        if (pts.length <= 2) return s;
+        const a = pts[0], b = pts[pts.length - 1];
+        const chord = Math.hypot(b.x - a.x, b.y - a.y);
+        if (chord > 20) {
+          let maxD = 0;
+          for (let i = 1; i < pts.length - 1; i++) maxD = Math.max(maxD, perpDist(pts[i], a, b));
+          if (maxD / chord < 0.045) {
+            const p1 = { x: a.x, y: a.y }, p2 = { x: b.x, y: b.y };
+            const ang = Math.abs(Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI);
+            if (ang <= 5 || Math.abs(ang - 180) <= 5) p1.y = p2.y = (p1.y + p2.y) / 2;
+            else if (Math.abs(ang - 90) <= 5) p1.x = p2.x = (p1.x + p2.x) / 2;
+            return { ...s, smoothed: true, isLine: true, points: [p1, p2] };
+          }
+        }
+        return { ...s, smoothed: true, isLine: false, points: rdp(pts, 2.8) };
+      }
+      function strokeToPath(s) {
+        const pts = s.isLine ? s.points : rdp(s.points, 2.5);
+        if (!pts.length) return '';
+        const r = Math.round;
+        let d = `M ${r(pts[0].x)} ${r(pts[0].y)}`;
+        if (s.smoothed && !s.isLine && pts.length > 2) {
+          for (let i = 1; i < pts.length - 1; i++) {
+            d += ` Q ${r(pts[i].x)} ${r(pts[i].y)} ${r((pts[i].x + pts[i + 1].x) / 2)} ${r((pts[i].y + pts[i + 1].y) / 2)}`;
+          }
+          d += ` L ${r(pts[pts.length - 1].x)} ${r(pts[pts.length - 1].y)}`;
+        } else {
+          for (let i = 1; i < pts.length; i++) d += ` L ${r(pts[i].x)} ${r(pts[i].y)}`;
+        }
+        return d;
+      }
+
+      colorPicker.addEventListener('input', e => { inkColor = e.target.value; });
+      widthBtns.forEach(b => b.addEventListener('click', () => {
+        strokeWidth = Number(b.dataset.width);
+        widthBtns.forEach(x => x.classList.toggle('active', x === b));
+      }));
+      function setMode(m) {
+        mode = m;
+        canvas.classList.toggle('pin-mode', m === 'pin');
+        modeDrawBtn.classList.toggle('active', m === 'draw');
+        modePinBtn.classList.toggle('active', m === 'pin');
+      }
+      modeDrawBtn.addEventListener('click', () => setMode('draw'));
+      modePinBtn.addEventListener('click', () => setMode('pin'));
+      btnSmooth.addEventListener('click', () => {
+        if (!strokes.length) return;
+        pushUndo();
+        strokes = strokes.map(smoothStroke);
+        render();
+      });
+      btnUndo.addEventListener('click', () => {
+        if (!undoStack.length) return;
+        closePop();
+        const prev = undoStack.pop();
+        strokes = prev.strokes;
+        pins = prev.pins;
+        render();
+      });
+      btnClear.addEventListener('click', () => {
+        if (!strokes.length && !pins.length) return;
+        closePop();
+        pushUndo();
+        strokes = [];
+        pins = [];
+        render();
+      });
+
+      btnSavePng.addEventListener('click', () => {
+        const out = document.createElement('canvas');
+        out.width = canvas.width;
+        out.height = canvas.height;
+        const octx = out.getContext('2d');
+        octx.fillStyle = '#ffffff';
+        octx.fillRect(0, 0, out.width, out.height);
+        if (BG_URI && bgImg.complete && bgImg.naturalWidth > 0) {
+          octx.drawImage(bgImg, 0, 0, out.width, out.height);
+        }
+        for (const s of strokes) drawStroke(octx, s);
+        for (const p of pins) {
+          octx.save();
+          octx.beginPath();
+          octx.arc(p.x, p.y, 12, 0, Math.PI * 2);
+          octx.fillStyle = '#111111';
+          octx.fill();
+          octx.lineWidth = 2;
+          octx.strokeStyle = '#ffffff';
+          octx.stroke();
+          octx.fillStyle = '#ffffff';
+          octx.font = 'bold 12px sans-serif';
+          octx.textAlign = 'center';
+          octx.textBaseline = 'middle';
+          octx.fillText(String(p.id), p.x, p.y + 0.5);
+          octx.restore();
+        }
+        const url = out.toDataURL('image/png');
+        try {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'sketch.png';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        } catch (_) {}
+        pngFallbackImg.src = url;
+        pngFallback.classList.remove('hidden');
+      });
+      closePngFallback.addEventListener('click', () => pngFallback.classList.add('hidden'));
+
+      btnCopyAi.addEventListener('click', async () => {
+        const payload = {
+          w: canvas.width,
+          h: canvas.height,
+          strokes: strokes.map(s => ({ color: s.color, width: s.width, path: strokeToPath(s) })),
+          pins: pins.map(p => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), instruction: p.instruction || '' }))
+        };
+        const note = overallNote.value.trim();
+        const text = note ? `${note}\n\n${JSON.stringify(payload)}` : JSON.stringify(payload);
+        let ok = false;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(text);
+            ok = true;
+          }
+        } catch (_) {}
+        if (ok) {
+          copyFallback.classList.add('hidden');
+          btnCopyAi.textContent = 'Copied!';
+          setTimeout(() => { btnCopyAi.textContent = 'Copy for AI'; }, 1400);
+        } else {
+          copyFallbackText.value = text;
+          copyFallback.classList.remove('hidden');
+          copyFallbackText.focus();
+          copyFallbackText.select();
+        }
+      });
+      closeCopyFallback.addEventListener('click', () => copyFallback.classList.add('hidden'));
+      window.addEventListener('themechange', render);
+      render();
+    })();
+  </script>
+</body>
+</html>

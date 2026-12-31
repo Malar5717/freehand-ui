@@ -1,0 +1,20 @@
+{
+  "name": "freehand-ui",
+  "displayName": "Freehand UI",
+  "version": "1.0.0",
+  "description": "Visual UI editing skills right inside chat: draw and pin notes on screenshots with /canvas, or drag, reshape, rotate, and layer elements with /place.",
+  "author": {
+    "name": "Malar5717",
+    "url": "https://github.com/Malar5717"
+  },
+  "homepage": "https://github.com/Malar5717/freehand-ui",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Malar5717/freehand-ui"
+  },
+  "suggestedPrompts": [
+    "/canvas on this screenshot so I can sketch the layout changes",
+    "/place to rearrange and resize the elements on this page",
+    "/canvas open a blank sheet so I can draw an icon"
+  ]
+}
